@@ -22,7 +22,8 @@ const __dirname = path.dirname(__filename)
 const app = express()
 
 // Middleware
-app.use(express.json())
+app.use(express.json({ limit: '10mb' }))
+app.use(express.urlencoded({ extended: true, limit: '10mb' }))
 app.use(cors())
 app.use(helmet({ 
   crossOriginResourcePolicy: false,
@@ -51,7 +52,7 @@ app.get('/', (req, res) => {
 
 // Error Handling Middleware
 app.use((err, req, res, next) => {
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode
+  const statusCode = err.status || err.statusCode || (res.statusCode === 200 ? 500 : res.statusCode)
   res.status(statusCode).json({
     success: false,
     message: err.message,

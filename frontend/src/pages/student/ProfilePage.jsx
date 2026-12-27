@@ -1,8 +1,40 @@
-import { useState, useEffect } from 'react'
-import { Save, User, MapPin, Phone, GraduationCap, Target, Code, ChevronLeft, Edit2, Settings } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Save, User, MapPin, Phone, GraduationCap, Target, Code, ChevronLeft, Edit2, Settings, Camera, Upload, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { getStudentProfile, updateStudentProfile } from '../../services/mockData'
+import api from '../../services/api'
 import useAuthStore from '../../stores/authStore'
+
+const DEFAULT_AVATAR = '/profile-pic.jpg'
+const AVATAR_STORAGE_KEY = 'aurix-student-profile-picture'
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024
+
+const readFileAsResizedDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Failed to read image file'))
+    reader.onload = () => {
+      const img = new Image()
+      img.onerror = () => reject(new Error('Invalid image file'))
+      img.onload = () => {
+        const maxSize = 512
+        let { width, height } = img
+        if (width > maxSize || height > maxSize) {
+          const scale = Math.min(maxSize / width, maxSize / height)
+          width = Math.round(width * scale)
+          height = Math.round(height * scale)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0, width, height)
+        resolve(canvas.toDataURL('image/jpeg', 0.88))
+      }
+      img.src = reader.result
+    }
+    reader.readAsDataURL(file)
+  })
 
 export default function ProfilePage() {
   const { user } = useAuthStore()
@@ -11,7 +43,10 @@ export default function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
+  const [photoError, setPhotoError] = useState('')
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [activeTab, setActiveTab] = useState('Summary')
+  const fileInputRef = useRef(null)
   
   const [profile, setProfile] = useState({
     firstName: '',
@@ -37,6 +72,12 @@ export default function ProfilePage() {
     try {
       await new Promise(resolve => setTimeout(resolve, 300));
       const p = getStudentProfile()
+      let savedAvatar = ''
+      try {
+        savedAvatar = localStorage.getItem(AVATAR_STORAGE_KEY) || ''
+      } catch {
+        savedAvatar = ''
+      }
       if (p) {
         const skillsArray = p.skills ? p.skills.map(s => s.skill.name) : []
         
@@ -50,7 +91,7 @@ export default function ProfilePage() {
           targetRole: p.targetRole || '',
           skills: skillsArray.join(', '),
           linkedinUrl: p.linkedinUrl || '',
-          profilePicture: p.profilePicture || '',
+          profilePicture: p.profilePicture || savedAvatar || '',
           universityName: p.universityName || '',
           summary: p.summary || '',
           careerJourney: p.careerJourney || ''
@@ -61,6 +102,57 @@ export default function ProfilePage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const persistAvatar = async (nextUrl) => {
+    setProfile(prev => ({ ...prev, profilePicture: nextUrl }))
+    updateStudentProfile({ profilePicture: nextUrl })
+    try {
+      if (nextUrl) localStorage.setItem(AVATAR_STORAGE_KEY, nextUrl)
+      else localStorage.removeItem(AVATAR_STORAGE_KEY)
+    } catch {
+      // Ignore storage quota errors
+    }
+    try {
+      await api.patch('/students/profile', { profilePicture: nextUrl })
+    } catch {
+      // Keep local update if backend is unavailable
+    }
+  }
+
+  const handlePhotoSelect = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setPhotoError('')
+    if (!file.type.startsWith('image/')) {
+      setPhotoError('Please choose a valid image file (JPG, PNG, WebP, or GIF).')
+      return
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      setPhotoError('Image must be 5 MB or smaller.')
+      return
+    }
+
+    setUploadingPhoto(true)
+    try {
+      const dataUrl = await readFileAsResizedDataUrl(file)
+      await persistAvatar(dataUrl)
+      setMessage('Profile photo updated!')
+      setTimeout(() => setMessage(''), 2500)
+    } catch (err) {
+      setPhotoError(err.message || 'Could not upload photo.')
+    } finally {
+      setUploadingPhoto(false)
+    }
+  }
+
+  const handleRemovePhoto = async () => {
+    setPhotoError('')
+    await persistAvatar('')
+    setMessage('Profile photo reset to default.')
+    setTimeout(() => setMessage(''), 2500)
   }
 
   const handleChange = (e) => {
@@ -80,6 +172,17 @@ export default function ProfilePage() {
       }
 
       updateStudentProfile(payload)
+      try {
+        if (profile.profilePicture) localStorage.setItem(AVATAR_STORAGE_KEY, profile.profilePicture)
+        else localStorage.removeItem(AVATAR_STORAGE_KEY)
+      } catch {
+        // Ignore storage quota errors
+      }
+      try {
+        await api.patch('/students/profile', { profilePicture: profile.profilePicture })
+      } catch {
+        // Keep local update if backend is unavailable
+      }
       setMessage('Profile updated successfully!')
       setTimeout(() => {
          setMessage('')
@@ -120,6 +223,52 @@ export default function ProfilePage() {
             </div>
             
             <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Profile Photo Uploader */}
+              <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center gap-5 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60">
+                <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-indigo-500/30 bg-white dark:bg-slate-900 shrink-0">
+                  <img
+                    src={profile.profilePicture || DEFAULT_AVATAR}
+                    alt="Profile preview"
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+                <div className="flex-1 min-w-0 space-y-2">
+                  <p className="text-sm font-medium text-slate-900 dark:text-white">Profile Photo</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">JPG, PNG, WebP, or GIF up to 5 MB.</p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition-colors disabled:opacity-60"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>
+                    </button>
+                    {profile.profilePicture && (
+                      <button
+                        type="button"
+                        onClick={handleRemovePhoto}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700 text-xs font-medium transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                  {photoError && (
+                    <p className="text-xs text-rose-500">{photoError}</p>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">First Name</label>
                 <input type="text" name="firstName" value={profile.firstName} onChange={handleChange} required className="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white p-2.5 border" />
@@ -178,10 +327,24 @@ export default function ProfilePage() {
     <div className="max-w-6xl mx-auto font-sans anim-fade-up">
       
       {/* Back to Dashboard */}
-      <div className="mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <button onClick={() => navigate('/student/dashboard')} className="flex items-center text-blue-600 hover:text-blue-700 font-medium text-sm">
            <ChevronLeft className="w-4 h-4 mr-1" /> Back to Dashboard
         </button>
+        {message && (
+          <div className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+            message.toLowerCase().includes('fail')
+              ? 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+              : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+          }`}>
+            {message}
+          </div>
+        )}
+        {photoError && (
+          <div className="px-3 py-1.5 rounded-lg text-xs font-medium border bg-rose-500/10 text-rose-400 border-rose-500/25">
+            {photoError}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -202,13 +365,43 @@ export default function ProfilePage() {
           {/* Profile Header */}
           <div className="px-8 pb-8 relative">
             
-            {/* Avatar */}
-            <div className="absolute -top-16 left-8 w-32 h-32 rounded-full border-4 border-white dark:border-[#0f1724] overflow-hidden bg-white shadow-xl ring-2 ring-indigo-500/20 shadow-indigo-500/20">
-              <img 
-                src={profile.profilePicture || "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=200&auto=format&fit=crop"} 
-                alt="Profile" 
-                className="w-full h-full object-cover transition-transform duration-500 hover:scale-110"
-              />
+            {/* Avatar with direct click-to-upload */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoSelect}
+              className="hidden"
+            />
+            <div className="absolute -top-16 left-8 group/avatar">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingPhoto}
+                title="Change profile photo"
+                aria-label="Change profile photo"
+                className="relative w-32 h-32 rounded-full border-4 border-white dark:border-[#0f1724] overflow-hidden bg-white shadow-xl ring-2 ring-indigo-500/20 shadow-indigo-500/20 block focus:outline-none focus-visible:ring-indigo-500 cursor-pointer"
+              >
+                <img 
+                  src={profile.profilePicture || DEFAULT_AVATAR} 
+                  alt="Profile" 
+                  className="w-full h-full object-cover object-top transition-transform duration-500 group-hover/avatar:scale-105"
+                />
+                <span className="absolute inset-0 bg-black/55 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-xs font-medium gap-1">
+                  <Camera className="w-5 h-5" />
+                  <span>{uploadingPhoto ? 'Uploading...' : 'Change photo'}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingPhoto}
+                title="Upload profile photo"
+                aria-label="Upload profile photo"
+                className="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white border-2 border-white dark:border-[#0f1724] shadow-md flex items-center justify-center transition-transform hover:scale-105 cursor-pointer"
+              >
+                <Camera className="w-4 h-4" />
+              </button>
             </div>
 
             {/* User Info */}

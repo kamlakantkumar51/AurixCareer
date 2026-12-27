@@ -1,252 +1,336 @@
-import { useState } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import {
+  Home,
   LayoutDashboard,
   User,
   FileText,
   Briefcase,
   Bookmark,
-  LogOut,
   Menu,
-  X,
   Code,
   Target,
   BookOpen,
   Compass,
-  PlusCircle,
+  Plus,
   Users,
   Search,
   BarChart,
   Bell,
-  Settings,
-  Building
+  Building,
+  CornerDownLeft,
+  Send
 } from 'lucide-react'
 import useAuthStore from '../stores/authStore'
-import ThemeToggle from '../components/ThemeToggle'
-import Logo from '../components/Logo'
+import Sidebar from '../components/Sidebar'
 
-const SidebarItem = ({ icon: Icon, label, path, active, onClick }) => (
-  <Link
-    to={path}
-    onClick={onClick}
-    className={`relative flex items-center space-x-3 px-4 py-2.5 mx-2 rounded-xl transition-all duration-200 group card-press shimmer-on-hover ${
-      active
-        ? 'nav-item-active bg-gradient-to-r from-indigo-600/20 to-violet-600/10 text-indigo-400 dark:text-indigo-300 font-semibold shadow-sm'
-        : 'text-gray-500 hover:bg-white/5 dark:text-gray-400 hover:text-white dark:hover:text-white'
-    }`}
-  >
-    <div className={`p-1.5 rounded-lg transition-all duration-200 ${
-      active
-        ? 'bg-indigo-500/20 text-indigo-400 shadow-[0_0_12px_rgba(99,102,241,0.5)]'
-        : 'group-hover:bg-white/10 group-hover:text-white'
-    }`}>
-      <Icon className="w-4 h-4" />
-    </div>
-    <span className="text-sm">{label}</span>
-    {active && (
-      <span className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-400 shadow-[0_0_6px_rgba(99,102,241,0.9)]" />
-    )}
-  </Link>
-)
+const SIDEBAR_STORAGE_KEY = 'aurix-sidebar-collapsed'
+
+const getInitialCollapsed = () => {
+  if (typeof window === 'undefined') return false
+  const stored = localStorage.getItem(SIDEBAR_STORAGE_KEY)
+  if (stored !== null) return stored === 'true'
+  // Tablet defaults to compact icon-only sidebar
+  return window.innerWidth >= 768 && window.innerWidth < 1024
+}
 
 export default function DashboardLayout() {
+  const [isCollapsed, setIsCollapsed] = useState(getInitialCollapsed)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false)
+  const [paletteQuery, setPaletteQuery] = useState('')
+
   const location = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuthStore()
+
+  const role = user?.role || 'STUDENT'
 
   const handleLogout = () => {
     logout()
     navigate('/login')
   }
 
-  const studentLinks = [
-    { icon: LayoutDashboard, label: 'Overview', path: '/student/dashboard' },
-    { icon: Compass, label: 'AI Navigator', path: '/student/navigator' },
-    { icon: Briefcase, label: 'Jobs', path: '/student/jobs' },
-    { icon: Bookmark, label: 'Saved', path: '/student/saved' },
-    { icon: Code, label: 'Practice', path: '/student/practice' },
-    { icon: BookOpen, label: 'Notes', path: '/student/notes' },
-  ]
+  // Persist desktop collapse preference
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, String(isCollapsed))
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }, [isCollapsed])
 
-  const recruiterLinks = [
-    { section: 'MAIN' },
-    { icon: LayoutDashboard, label: 'Dashboard', path: '/recruiter/dashboard' },
-    { section: 'RECRUITING' },
-    { icon: Users, label: 'Candidates', path: '/recruiter/candidates' },
-    { icon: FileText, label: 'Applications', path: '/recruiter/applications' },
-    { icon: Target, label: 'Interviews', path: '/recruiter/interviews' },
-    { section: 'JOBS' },
-    { icon: Briefcase, label: 'My Postings', path: '/recruiter/jobs' },
-    { icon: PlusCircle, label: 'Create Job', path: '/recruiter/jobs/create' },
-    { section: 'TOOLS' },
-    { icon: Search, label: 'Talent Search', path: '/recruiter/search' },
-    { icon: BarChart, label: 'Analytics', path: '/recruiter/analytics' },
-    { section: 'ACCOUNT' },
-    { icon: Building, label: 'Company Profile', path: '/recruiter/company' },
-    { icon: User, label: 'Recruiter Profile', path: '/recruiter/profile' },
-    { icon: Bell, label: 'Notifications', path: '/recruiter/notifications' },
-  ]
+  // Close mobile drawer automatically when resizing up to desktop/tablet
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth >= 768) {
+        setIsMobileMenuOpen(false)
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
-  const adminLinks = [
-    { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard' },
-    { icon: User, label: 'Users', path: '/admin/users' },
-  ]
+  // Unified hamburger toggle handler
+  const handleToggleSidebar = () => {
+    if (window.innerWidth < 768) {
+      setIsMobileMenuOpen((open) => !open)
+    } else {
+      setIsCollapsed((collapsed) => !collapsed)
+    }
+  }
 
-  const navLinks = user?.role === 'RECRUITER'
-    ? recruiterLinks
-    : user?.role === 'ADMIN'
-      ? adminLinks
-      : studentLinks
+  // Cmd/Ctrl + K command palette + Escape handler
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setIsPaletteOpen((open) => !open)
+        setPaletteQuery('')
+      } else if (e.key === 'Escape') {
+        setIsPaletteOpen(false)
+        setIsMobileMenuOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const studentConfig = useMemo(() => ({
+    workspaceName: 'Home',
+    quickAction: { label: 'Browse jobs', path: '/student/jobs' },
+    primary: [
+      { icon: Home, label: 'Home', path: '/student/dashboard' },
+      { icon: Compass, label: 'AI Navigator', path: '/student/navigator' },
+      { icon: Briefcase, label: 'Jobs', path: '/student/jobs' },
+    ],
+    groups: [
+      {
+        title: 'Favorites',
+        items: [
+          { icon: Code, label: 'Practice', path: '/student/practice' },
+          { icon: Bookmark, label: 'Saved', path: '/student/saved' },
+          { icon: BookOpen, label: 'Notes', path: '/student/notes' },
+        ],
+      },
+      {
+        title: 'Workspace',
+        items: [
+          { icon: Send, label: 'Applications', path: '/student/applications' },
+          { icon: FileText, label: 'Resumes', path: '/student/resumes' },
+          { icon: User, label: 'Profile', path: '/student/profile' },
+          { icon: Bell, label: 'Notifications', path: '/student/notifications' },
+        ],
+      },
+    ],
+  }), [])
+
+  const recruiterConfig = useMemo(() => ({
+    workspaceName: 'Hiring',
+    quickAction: { label: 'Create job', path: '/recruiter/jobs/create' },
+    primary: [
+      { icon: LayoutDashboard, label: 'Dashboard', path: '/recruiter/dashboard' },
+      { icon: Users, label: 'Candidates', path: '/recruiter/candidates' },
+      { icon: FileText, label: 'Applications', path: '/recruiter/applications' },
+      { icon: Target, label: 'Interviews', path: '/recruiter/interviews' },
+    ],
+    groups: [
+      {
+        title: 'Postings',
+        items: [
+          { icon: Briefcase, label: 'My Postings', path: '/recruiter/jobs' },
+          { icon: Plus, label: 'Create Job', path: '/recruiter/jobs/create' },
+        ],
+      },
+      {
+        title: 'Workspace',
+        items: [
+          { icon: Search, label: 'Talent Search', path: '/recruiter/search' },
+          { icon: BarChart, label: 'Analytics', path: '/recruiter/analytics' },
+          { icon: Building, label: 'Company', path: '/recruiter/company' },
+          { icon: User, label: 'Profile', path: '/recruiter/profile' },
+          { icon: Bell, label: 'Notifications', path: '/recruiter/notifications' },
+        ],
+      },
+    ],
+  }), [])
+
+  const adminConfig = useMemo(() => ({
+    workspaceName: 'Admin',
+    quickAction: { label: 'Dashboard', path: '/admin/dashboard' },
+    primary: [
+      { icon: LayoutDashboard, label: 'Dashboard', path: '/admin/dashboard' },
+    ],
+    groups: [],
+  }), [])
+
+  const navConfig = role === 'RECRUITER'
+    ? recruiterConfig
+    : role === 'ADMIN'
+      ? adminConfig
+      : studentConfig
+
+  const allItems = useMemo(() => {
+    const groupItems = navConfig.groups.flatMap((g) => g.items)
+    return [...navConfig.primary, ...groupItems]
+  }, [navConfig])
+
+  const activeItem = allItems.find((item) => location.pathname === item.path)
+    || allItems.find((item) => location.pathname.startsWith(`${item.path}/`))
+
+  const filteredCommands = allItems.filter((item) =>
+    item.label.toLowerCase().includes(paletteQuery.trim().toLowerCase())
+  )
+
+  const notificationPath = role === 'RECRUITER' ? '/recruiter/notifications' : '/student/notifications'
+  const profilePath = role === 'RECRUITER' ? '/recruiter/profile' : '/student/profile'
+  const displayHandle = (user?.email || 'user').split('@')[0]
+  const initials = displayHandle.charAt(0).toUpperCase()
 
   return (
-    <div className="flex h-screen bg-gray-50 dark:bg-[#070b14] font-sans">
+    <div className="flex h-screen w-full overflow-hidden bg-[#fafafa] dark:bg-[#08090a] text-zinc-900 dark:text-[#f4f4f5] font-sans">
 
-      {/* Mobile Menu Overlay */}
-      {isMobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-gray-900/70 backdrop-blur-sm md:hidden"
-          onClick={() => setIsMobileMenuOpen(false)}
-        />
-      )}
+      {/* Reusable Collapsible Sidebar */}
+      <Sidebar
+        navConfig={navConfig}
+        user={user}
+        role={role}
+        isCollapsed={isCollapsed}
+        isMobileOpen={isMobileMenuOpen}
+        onCloseMobile={() => setIsMobileMenuOpen(false)}
+        onLogout={handleLogout}
+      />
 
-      {/* Sidebar */}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-64 dark:glass-sidebar bg-white dark:bg-[#0B1120] border-r border-gray-200 dark:border-indigo-900/20 transform transition-all duration-300 ease-out md:translate-x-0 md:static ${
-        isMobileMenuOpen ? 'translate-x-0 shadow-2xl shadow-indigo-900/30' : '-translate-x-full'
-      }`}>
-        {/* Subtle top glow line */}
-        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-500/40 to-transparent" />
-
-        <div className="flex flex-col h-full">
-          {/* Logo Area */}
-          <div className="flex items-center justify-start h-16 px-6 mt-2 mb-1">
-            <Logo className="h-6" showTagline={false} />
+      {/* Main Content Area (automatically adjusts width) */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-white dark:bg-[#0e0f11]">
+        {/* Top Navigation Header */}
+        <header className="h-12 px-3 md:px-5 flex items-center justify-between border-b border-zinc-200/80 dark:border-white/[0.06] bg-white/90 dark:bg-[#0e0f11]/90 backdrop-blur-md shrink-0 sticky top-0 z-30">
+          <div className="flex items-center gap-2 min-w-0">
+            {/* Hamburger Toggle — visible on all screen sizes */}
             <button
-              className="md:hidden ml-auto text-gray-500 hover:text-white transition-colors p-1 rounded-lg hover:bg-white/10"
-              onClick={() => setIsMobileMenuOpen(false)}
+              type="button"
+              onClick={handleToggleSidebar}
+              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!isCollapsed}
+              title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="w-7 h-7 rounded-[6px] flex items-center justify-center text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-950 dark:hover:text-[#f4f4f5] hover:bg-zinc-100 dark:hover:bg-white/[0.06] transition-colors shrink-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400/50 dark:focus-visible:ring-white/25"
             >
-              <X className="w-5 h-5" />
+              <Menu className="w-4 h-4" strokeWidth={1.8} />
             </button>
-          </div>
 
-          {/* Navigation Links */}
-          <div className="flex-1 overflow-y-auto py-3 px-1 space-y-0.5 hide-scrollbar">
-            {navLinks.map((link, idx) => {
-              if (link.section) {
-                return (
-                  <div key={`section-${idx}`} className="pt-5 pb-1.5 px-6">
-                    <span className="text-[9px] font-bold text-gray-400/60 dark:text-indigo-400/40 tracking-[0.15em] uppercase">
-                      {link.section}
-                    </span>
-                  </div>
-                )
-              }
-              return (
-                <SidebarItem
-                  key={link.path}
-                  icon={link.icon}
-                  label={link.label}
-                  path={link.path}
-                  active={location.pathname === link.path}
-                  onClick={() => setIsMobileMenuOpen(false)}
-                />
-              )
-            })}
-          </div>
+            <span className="h-4 w-px bg-zinc-200 dark:bg-white/[0.08] hidden sm:inline-block shrink-0" />
 
-          {/* User & Logout Area */}
-          <div className="p-4 border-t border-gray-200/50 dark:border-indigo-900/20 space-y-3">
-            {/* Theme section */}
-            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-gray-50 dark:bg-white/[0.03] border border-gray-100 dark:border-white/5">
-              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Theme</span>
-              <ThemeToggle />
-            </div>
-
-            {/* User chip */}
-            <Link
-              to={`/${user?.role?.toLowerCase() || 'student'}/profile`}
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="flex items-center space-x-3 px-3 py-2.5 rounded-xl bg-gray-50 hover:bg-indigo-50 dark:bg-white/[0.04] dark:hover:bg-indigo-600/10 border border-gray-200/70 dark:border-white/5 hover:border-indigo-200 dark:hover:border-indigo-500/30 transition-all duration-200 group card-press shimmer-on-hover"
-            >
-              <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-xs font-bold text-white shadow-[0_0_10px_rgba(99,102,241,0.5)] flex-shrink-0">
-                {user?.email ? user.email.charAt(0).toUpperCase() : 'U'}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-gray-800 dark:text-gray-100 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-300 transition-colors">
-                  {user?.email}
-                </p>
-                <p className="text-[10px] text-gray-400 dark:text-gray-500 truncate capitalize">{user?.role?.toLowerCase()}</p>
-              </div>
-            </Link>
-
-            {/* Logout */}
-            <button
-              onClick={handleLogout}
-              className="flex w-full items-center space-x-3 px-3 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10 rounded-xl transition-all duration-200 btn-glow-red group"
-            >
-              <LogOut className="w-4 h-4 group-hover:translate-x-[-2px] transition-transform" />
-              <span>Sign out</span>
-            </button>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top Header */}
-        <header className="flex items-center justify-between h-16 px-4 md:px-8 bg-white dark:glass-header dark:bg-[#0B1120] border-b border-gray-200 dark:border-indigo-900/15 sticky top-0 z-30">
-          {/* Bottom glow line */}
-          <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-indigo-500/20 to-transparent pointer-events-none" />
-
-          <div className="flex items-center md:hidden">
-            <button
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="text-gray-500 hover:text-indigo-500 dark:hover:text-indigo-400 focus:outline-none mr-4 p-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-500/10 transition-all"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <span className="font-bold text-gray-900 dark:text-white text-gradient-blue">AurixCareer</span>
-          </div>
-          
-          <div className="flex items-center justify-end w-full space-x-3 md:space-x-5 ml-auto">
-            {/* Search bar */}
-            <div className="relative hidden md:block">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2 pointer-events-none" />
-              <input 
-                type="text" 
-                placeholder="Search anything..." 
-                className="w-64 pl-9 pr-4 py-2 bg-gray-100 dark:bg-white/5 border border-gray-200 dark:border-white/8 rounded-xl text-sm text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-400/50 focus:bg-white dark:focus:bg-white/8 transition-all duration-200 placeholder:text-gray-400"
-              />
-            </div>
-
-            {/* Notifications */}
-            <Link 
-              to={user?.role === 'RECRUITER' ? '/recruiter/notifications' : '/student/notifications'}
-              className="relative text-gray-500 hover:text-indigo-500 dark:text-gray-400 dark:hover:text-indigo-400 transition-colors bell-hover p-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-500/10"
-            >
-              <Bell className="w-5 h-5" />
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-gradient-to-br from-red-500 to-rose-600 border-2 border-white dark:border-[#0B1120] rounded-full flex items-center justify-center text-[9px] text-white font-bold shadow-[0_0_6px_rgba(239,68,68,0.6)]">
-                3
+            <div className="flex items-center text-[13px] min-w-0">
+              <span className="font-medium text-zinc-900 dark:text-[#f4f4f5] truncate">
+                {activeItem ? activeItem.label : navConfig.workspaceName}
               </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => { setIsPaletteOpen(true); setPaletteQuery('') }}
+              className="hidden sm:flex items-center gap-2 h-7 px-2.5 w-44 lg:w-56 rounded-[6px] border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-white/[0.03] hover:bg-zinc-100 dark:hover:bg-white/[0.05] text-[12px] text-zinc-400 dark:text-[#6b7078] transition-colors"
+            >
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="flex-1 text-left truncate">Jump to...</span>
+              <kbd className="text-[10px] font-medium px-1 py-0.5 rounded bg-zinc-200/70 dark:bg-white/[0.06] text-zinc-500 dark:text-[#8a8f98] leading-none">
+                ⌘K
+              </kbd>
+            </button>
+
+            <Link
+              to={notificationPath}
+              title="Notifications"
+              aria-label="Notifications"
+              className="relative w-7 h-7 rounded-[6px] flex items-center justify-center text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-[#f4f4f5] hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors"
+            >
+              <Bell className="w-[15px] h-[15px]" strokeWidth={1.75} />
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-500" />
             </Link>
 
-            {/* Avatar */}
-            <Link 
-              to={user?.role === 'RECRUITER' ? '/recruiter/profile' : '/student/profile'}
-              className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 flex items-center justify-center text-sm font-bold text-white cursor-pointer transition-all duration-200 shadow-[0_0_12px_rgba(99,102,241,0.4)] hover:shadow-[0_0_20px_rgba(99,102,241,0.7)] hover:scale-110"
+            <Link
+              to={profilePath}
+              title="Profile"
+              aria-label="Profile"
+              className="md:hidden w-7 h-7 rounded-full bg-zinc-200 dark:bg-white/[0.1] flex items-center justify-center text-[11px] font-medium text-zinc-900 dark:text-[#f4f4f5]"
             >
-              {user?.email ? user.email.charAt(0).toUpperCase() : 'U'}
+              {initials}
             </Link>
           </div>
         </header>
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-8 bg-gray-50 dark:bg-[#070b14]">
-          <div className="page-enter">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-white dark:bg-[#0e0f11]">
+          <div className="p-4 md:p-6 lg:px-8 lg:py-6 page-enter">
             <Outlet />
           </div>
         </main>
       </div>
+
+      {/* Command Palette Modal */}
+      {isPaletteOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-start justify-center pt-[16vh] px-4 bg-black/50 backdrop-blur-[2px] anim-fade-in"
+          onClick={() => setIsPaletteOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-[12px] border border-zinc-200 dark:border-white/[0.1] bg-white dark:bg-[#141518] shadow-[0_24px_80px_rgba(0,0,0,0.55)] overflow-hidden anim-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 px-4 h-12 border-b border-zinc-200 dark:border-white/[0.07]">
+              <Search className="w-4 h-4 text-zinc-400 dark:text-[#6b7078] shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                placeholder="Type a page or action..."
+                className="flex-1 bg-transparent text-[13px] text-zinc-900 dark:text-[#f4f4f5] placeholder:text-zinc-400 dark:placeholder:text-[#6b7078] focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filteredCommands[0]) {
+                    navigate(filteredCommands[0].path)
+                    setIsPaletteOpen(false)
+                  }
+                }}
+              />
+              <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-white/[0.06] text-zinc-500 dark:text-[#8a8f98]">
+                Esc
+              </kbd>
+            </div>
+
+            <div className="max-h-72 overflow-y-auto p-1.5">
+              {filteredCommands.length === 0 ? (
+                <p className="py-8 text-center text-[12px] text-zinc-400 dark:text-[#6b7078]">
+                  No matching pages
+                </p>
+              ) : (
+                filteredCommands.map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={() => {
+                        navigate(item.path)
+                        setIsPaletteOpen(false)
+                      }}
+                      className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-[7px] text-[13px] text-zinc-700 dark:text-[#d4d4d8] hover:bg-zinc-100 dark:hover:bg-white/[0.06] hover:text-zinc-950 dark:hover:text-white transition-colors text-left"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-4 h-4 text-zinc-400 dark:text-[#6b7078] shrink-0" strokeWidth={1.75} />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      <CornerDownLeft className="w-3.5 h-3.5 text-zinc-300 dark:text-[#4b4f56] shrink-0" />
+                    </button>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,288 +1,617 @@
 import { useState, useEffect } from 'react'
-import { Sparkles, ArrowRight, CheckCircle2, Play, Activity, Clock, Info, ExternalLink, Target, ChevronRight, AlertTriangle, Briefcase, Zap, TrendingUp, Award, BarChart2 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  ArrowRight,
+  ArrowUp,
+  Briefcase,
+  BookOpen,
+  Bookmark,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Clock,
+  Code2,
+  Compass,
+  FileText,
+  Sparkles,
+  X
+} from 'lucide-react'
 import useAuthStore from '../../stores/authStore'
-import api from '../../services/api'
 import useQuizStore from '../../stores/quizStore'
 import { getStudentProfile } from '../../services/mockData'
 
-// SVG Progress Ring Component
-const ProgressRing = ({ radius, stroke, progress, colorClass, label, glow }) => {
-  const normalizedRadius = radius - stroke * 2;
-  const circumference = normalizedRadius * 2 * Math.PI;
-  const strokeDashoffset = circumference - (progress / 100) * circumference;
+// Minimal signal bars matching calm issue-tracker priority indicators
+const PriorityBars = ({ level = 'medium' }) => {
+  const activeCount = level === 'high' ? 3 : level === 'medium' ? 2 : 1
+  const barColor =
+    level === 'high'
+      ? 'bg-amber-500 dark:bg-amber-400'
+      : level === 'medium'
+        ? 'bg-zinc-500 dark:bg-[#9ea3ac]'
+        : 'bg-zinc-400 dark:bg-[#6b7078]'
 
   return (
-    <div className="relative flex items-center justify-center">
-      <svg height={radius * 2} width={radius * 2} className="transform -rotate-90">
-        <circle
-          stroke="rgba(255,255,255,0.05)"
-          fill="transparent"
-          strokeWidth={stroke}
-          r={normalizedRadius}
-          cx={radius}
-          cy={radius}
+    <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+      {[1, 2, 3].map((bar) => (
+        <span
+          key={bar}
+          className={`w-[2.5px] rounded-[1px] ${
+            bar <= activeCount ? barColor : 'bg-zinc-200 dark:bg-white/[0.12]'
+          }`}
+          style={{ height: `${bar * 3 + 2}px` }}
         />
-        <circle
-          className={`${colorClass} transition-all duration-1000 ease-in-out`}
-          stroke="currentColor"
-          fill="transparent"
-          strokeWidth={stroke}
-          strokeDasharray={circumference + ' ' + circumference}
-          style={{ strokeDashoffset, filter: glow ? `drop-shadow(0 0 12px currentColor)` : 'none' }}
-          strokeLinecap="round"
-          r={normalizedRadius}
-          cx={radius}
-          cy={radius}
-        />
-      </svg>
-      <div className="absolute flex flex-col items-center justify-center text-slate-900 dark:text-white">
-        <span className="text-3xl font-bold tracking-tighter">{progress}</span>
-        {label && <span className="text-[10px] uppercase tracking-widest text-slate-500 dark:text-slate-400 mt-1">{label}</span>}
-      </div>
-    </div>
+      ))}
+    </span>
   )
 }
 
+const MetricBar = ({ label, value, caption }) => (
+  <div className="space-y-2.5">
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-[12px] font-medium text-zinc-700 dark:text-[#d4d4d8]">{label}</span>
+      <span className="text-[13px] font-semibold text-zinc-900 dark:text-[#f4f4f5] tabular-nums">
+        {value}%
+      </span>
+    </div>
+    <div className="h-[5px] w-full rounded-full bg-zinc-100 dark:bg-white/[0.06] overflow-hidden">
+      <div
+        className="h-full rounded-full bg-zinc-800 dark:bg-[#d4d4d8] transition-all duration-500 ease-out"
+        style={{ width: `${Math.max(0, Math.min(100, value))}%` }}
+      />
+    </div>
+    {caption && (
+      <p className="text-[11px] text-zinc-500 dark:text-[#6b7078]">{caption}</p>
+    )}
+  </div>
+)
+
 export default function StudentDashboard() {
   const { user } = useAuthStore()
+  const navigate = useNavigate()
   const [profile, setProfile] = useState(null)
+  const [activeTab, setActiveTab] = useState('overview')
+  const [showResources, setShowResources] = useState(true)
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [composerText, setComposerText] = useState('')
   const { completedParts = {}, revisionQueue = [] } = useQuizStore()
 
-  const nextActions = [
-    Object.keys(completedParts).length === 0 
-      ? { id: 1, title: 'Start a Practice Aptitude Test', tag: 'Priority', tagColor: 'text-rose-400 bg-rose-400/10 border-rose-400/20', link: '/student/practice' }
-      : { id: 1, title: 'Continue your Aptitude Training', tag: 'Priority', tagColor: 'text-rose-400 bg-rose-400/10 border-rose-400/20', link: '/student/practice' },
-    
-    revisionQueue.length > 0
-      ? { id: 2, title: `Review ${revisionQueue.length} incorrect answers`, tag: 'Priority', tagColor: 'text-rose-400 bg-rose-400/10 border-rose-400/20', link: '/student/practice' }
-      : { id: 2, title: 'Complete your first AI Mock Interview', tag: 'Important', tagColor: 'text-amber-400 bg-amber-400/10 border-amber-400/20', link: '/student/practice' },
-
-    { id: 3, title: 'Add 3 more skills to your profile', tag: 'Important', tagColor: 'text-amber-400 bg-amber-400/10 border-amber-400/20', link: '/student/profile' },
-    { id: 4, title: 'Explore top roles at Microsoft', tag: 'Nice to have', tagColor: 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20', link: '/student/jobs' },
-  ]
-
-  const mockAllJobs = [
-    { role: 'Software Engineer', company: 'Google', location: 'San Francisco, CA', match: '92%' },
-    { role: 'Frontend Developer', company: 'Stripe', location: 'Remote', match: '88%' },
-    { role: 'Full Stack Intern', company: 'Microsoft', location: 'Seattle, WA', match: '85%' },
-    { role: 'Data Scientist', company: 'Amazon', location: 'Seattle, WA', match: '80%' },
-    { role: 'Backend Developer', company: 'Netflix', location: 'Remote', match: '89%' }
-  ];
-  
-  const matchedJobs = profile?.preferredRoles?.length > 0
-    ? mockAllJobs.filter(j => profile.preferredRoles.includes(j.role)).slice(0,3)
-    : mockAllJobs.slice(0, 3);
-
-  const totalCorrect = Object.values(completedParts).reduce((acc, part) => acc + (part.score || 0), 0);
-  const totalQuestions = Object.values(completedParts).reduce((acc, part) => acc + (part.total || 0), 0);
-  const technicalScore = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 68;
-  const communicationScore = profile ? 81 : 0;
-  const problemSolvingScore = totalQuestions > 0 ? Math.min(100, technicalScore + 12) : 74;
-
   useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        await new Promise(resolve => setTimeout(resolve, 300));
-        setProfile(getStudentProfile())
-      } catch (err) {
-        console.error(err)
-      }
-    }
-    fetchProfile()
+    setProfile(getStudentProfile())
   }, [])
 
+  const completedCount = Object.keys(completedParts).length
+  const wrongCount = revisionQueue.length
+
+  const tasks = [
+    completedCount === 0
+      ? {
+          id: 'aptitude',
+          title: 'Take a baseline aptitude practice set',
+          meta: 'Practice · ~15 min',
+          priority: 'high',
+          priorityLabel: 'High',
+          status: 'todo',
+          link: '/student/practice',
+        }
+      : {
+          id: 'aptitude',
+          title: 'Keep momentum with your next aptitude set',
+          meta: `${completedCount} ${completedCount === 1 ? 'set' : 'sets'} done`,
+          priority: 'medium',
+          priorityLabel: 'Medium',
+          status: 'in_progress',
+          link: '/student/practice',
+        },
+    wrongCount > 0
+      ? {
+          id: 'review',
+          title: `Review ${wrongCount} incorrect ${wrongCount === 1 ? 'answer' : 'answers'}`,
+          meta: 'Revision queue',
+          priority: 'high',
+          priorityLabel: 'High',
+          status: 'todo',
+          link: '/student/practice',
+        }
+      : {
+          id: 'mock',
+          title: 'Run an AI mock interview session',
+          meta: 'Speaking & structure',
+          priority: 'medium',
+          priorityLabel: 'Medium',
+          status: 'todo',
+          link: '/student/practice',
+        },
+    {
+      id: 'skills',
+      title: 'Refine skills and target role preferences',
+      meta: 'Profile',
+      priority: 'medium',
+      priorityLabel: 'Medium',
+      status: 'todo',
+      link: '/student/profile',
+    },
+    {
+      id: 'jobs',
+      title: 'Check open engineering roles matching your profile',
+      meta: 'Opportunities',
+      priority: 'low',
+      priorityLabel: 'Low',
+      status: 'todo',
+      link: '/student/jobs',
+    },
+  ]
+
+  const allJobs = [
+    { role: 'Software Engineer', company: 'Google', monogram: 'G', location: 'San Francisco, CA', match: 92 },
+    { role: 'Frontend Developer', company: 'Stripe', monogram: 'S', location: 'Remote', match: 88 },
+    { role: 'Full Stack Intern', company: 'Microsoft', monogram: 'M', location: 'Seattle, WA', match: 85 },
+    { role: 'Data Scientist', company: 'Amazon', monogram: 'A', location: 'Seattle, WA', match: 80 },
+    { role: 'Backend Developer', company: 'Netflix', monogram: 'N', location: 'Remote', match: 89 },
+  ]
+
+  const matchedJobs = profile?.preferredRoles?.length > 0
+    ? allJobs.filter((j) => profile.preferredRoles.includes(j.role)).slice(0, 4)
+    : allJobs.slice(0, 4)
+
+  const totalCorrect = Object.values(completedParts).reduce((acc, p) => acc + (p.score || 0), 0)
+  const totalQuestions = Object.values(completedParts).reduce((acc, p) => acc + (p.total || 0), 0)
+  const technicalScore = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 68
+  const communicationScore = profile ? 81 : 0
+  const problemSolvingScore = totalQuestions > 0 ? Math.min(100, technicalScore + 12) : 74
+
   const targetRole = profile?.targetRole || 'Software Engineer'
-  const readinessScore = profile?.placementReadinessScore || 75
+  const readinessScore = profile?.placementReadinessScore || 85
+  const emailHandle = (user?.email || 'student').split('@')[0]
+  const displayOwner =
+    profile?.firstName && profile.firstName !== 'Test'
+      ? `${profile.firstName}${profile.lastName ? ' ' + profile.lastName : ''}`
+      : emailHandle
 
-  const calculateProfileCompletion = () => {
-    if (!profile) return { percentage: 0, missing: [] };
-    const fields = [
-      { key: 'firstName', label: 'Basic Info' },
-      { key: 'lastName', label: 'Basic Info' },
-      { key: 'phone', label: 'Contact' },
-      { key: 'location', label: 'Location' },
-      { key: 'targetRole', label: 'Career Goals' },
-      { key: 'cgpa', label: 'Academic' },
-      { key: 'graduationYear', label: 'Academic' }
-    ];
-    let completed = 0;
-    const missing = [];
-    fields.forEach(f => {
-      if (profile[f.key]) completed++;
-      else if (!missing.includes(f.label)) missing.push(f.label);
-    });
-    if (profile.skills && profile.skills.length > 0) completed++;
-    else missing.push('Skills');
+  const profileChecks = [
+    {
+      label: 'Basic info',
+      done: Boolean(profile?.firstName && profile?.lastName && profile?.phone && profile?.location),
+    },
+    {
+      label: 'Skills',
+      done: Boolean(profile?.skills && profile.skills.length > 0),
+    },
+    {
+      label: 'Career goals',
+      done: Boolean(profile?.targetRole && profile?.cgpa && profile?.graduationYear),
+    },
+  ]
 
-    const totalFields = fields.length + 1;
-    const percentage = Math.round((completed / totalFields) * 100);
-    return { percentage, missing };
-  };
+  const completionFields = [
+    profile?.firstName,
+    profile?.lastName,
+    profile?.phone,
+    profile?.location,
+    profile?.targetRole,
+    profile?.cgpa,
+    profile?.graduationYear,
+    profile?.skills?.length > 0,
+  ]
+  const completedFieldCount = completionFields.filter(Boolean).length
+  const completionPercentage = profile
+    ? Math.round((completedFieldCount / completionFields.length) * 100)
+    : 0
 
-  const { percentage: completionPercentage, missing: missingFields } = calculateProfileCompletion();
+  const resources = [
+    { label: 'Resume & ATS', icon: FileText, path: '/student/resumes' },
+    { label: 'Study notes', icon: BookOpen, path: '/student/notes' },
+    { label: 'Saved roles', icon: Bookmark, path: '/student/saved' },
+    { label: 'Practice sets', icon: Code2, path: '/student/practice' },
+  ]
+
+  const tabs = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'tasks', label: 'Focus' },
+    { id: 'opportunities', label: 'Opportunities' },
+    { id: 'prep', label: 'Readiness' },
+  ]
+
+  const submitPrompt = (e) => {
+    e.preventDefault()
+    setComposerOpen(false)
+    setComposerText('')
+    navigate('/student/navigator')
+  }
 
   return (
-    <div className="space-y-6 anim-fade-up bg-slate-50 dark:bg-[#070b14] min-h-screen text-slate-900 dark:text-slate-200 -m-4 md:-m-8 p-4 md:p-8 font-sans">
-      
-      {/* Top Header Section */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-end mb-8">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mb-1">
-            Dashboard
-          </h1>
-          <p className="text-sm text-slate-400">Welcome back, {(user?.email || '').split('@')[0]}!</p>
+    <div className="max-w-[980px] mx-auto pb-20">
+
+      {/* Top View Tabs Row (Linear style) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-7 px-3 rounded-full text-[12px] font-medium transition-colors border ${
+                  active
+                    ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white/[0.11] dark:text-[#f4f4f5] dark:border-white/[0.12]'
+                    : 'bg-transparent text-zinc-500 border-transparent hover:text-zinc-900 hover:bg-zinc-100 dark:text-[#8a8f98] dark:hover:text-[#e4e4e7] dark:hover:bg-white/[0.04]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            )
+          })}
         </div>
-        <div className="mt-4 md:mt-0 flex items-center space-x-4">
+
+        <div className="flex items-center gap-2">
+          <Link
+            to="/student/practice"
+            className="h-7 px-2.5 rounded-full border border-zinc-200 dark:border-white/[0.09] bg-white dark:bg-white/[0.03] hover:bg-zinc-50 dark:hover:bg-white/[0.06] text-[12px] font-medium text-zinc-700 dark:text-[#d4d4d8] inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Code2 className="w-3.5 h-3.5 text-zinc-400 dark:text-[#8a8f98]" />
+            <span>Practice</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setComposerOpen((v) => !v)}
+            className="h-7 px-2.5 rounded-full border border-zinc-200 dark:border-white/[0.09] bg-zinc-50 dark:bg-white/[0.04] hover:bg-zinc-100 dark:hover:bg-white/[0.08] text-[12px] font-medium text-zinc-800 dark:text-[#e4e4e7] inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Compass className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+            <span>Navigator</span>
+          </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 stagger">
-        
-        {/* Career Snapshot */}
-        <div className="card-3d shimmer-on-hover gradient-border-top lg:col-span-8 bg-white dark:bg-[#0f1724] rounded-3xl p-6 border border-slate-200 dark:border-white/5 shadow-xl relative overflow-hidden flex flex-col md:flex-row items-center justify-between group">
-          {/* BG glow */}
-          <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full bg-cyan-500/10 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none" />
-          <div className="flex items-center space-x-6 w-full md:w-auto mb-6 md:mb-0 relative z-10">
-            <ProgressRing radius={50} stroke={6} progress={readinessScore} colorClass="text-cyan-500 dark:text-cyan-400" label="SCORE" glow />
-            <div>
-              <p className="text-[10px] text-cyan-600 dark:text-cyan-400 uppercase tracking-widest font-bold mb-1">Career Snapshot</p>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-1">{targetRole}</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400 flex items-center"><Briefcase className="w-4 h-4 mr-2 opacity-50"/>Entry Level • Actively Preparing</p>
-            </div>
-          </div>
-          <div className="flex space-x-8 w-full md:w-auto border-t md:border-t-0 border-white/5 pt-6 md:pt-0 relative z-10">
-             <div className="text-center">
-               <span className="block text-2xl font-bold text-slate-900 dark:text-white tabular-nums">65%</span>
-               <span className="text-[10px] uppercase tracking-wider text-slate-500 mt-1 block">Interview Ready</span>
-             </div>
-             <div className="text-center">
-               <span className="block text-2xl font-bold text-slate-900 dark:text-white tabular-nums">{completionPercentage}%</span>
-               <span className="text-[10px] uppercase tracking-wider text-slate-500 mt-1 block">Profile Complete</span>
-             </div>
-             <div className="text-center">
-               <span className="block text-2xl font-bold text-slate-900 dark:text-white">Top 15%</span>
-               <span className="text-[10px] uppercase tracking-wider text-slate-500 mt-1 block">Role Match Top</span>
-             </div>
-          </div>
+      {/* Editorial Document Header */}
+      <header className="mb-8">
+        <div className="w-9 h-9 rounded-[8px] bg-teal-500/10 dark:bg-[#112628] border border-teal-500/20 dark:border-teal-400/20 flex items-center justify-center mb-4">
+          <Briefcase className="w-[18px] h-[18px] text-teal-600 dark:text-teal-300" strokeWidth={1.75} />
         </div>
 
-        {/* Profile Strength */}
-        <div className="card-3d shimmer-on-hover lg:col-span-4 bg-white dark:bg-[#0f1724] rounded-3xl p-6 border border-slate-200 dark:border-white/5 shadow-xl relative flex flex-col group overflow-hidden">
-          <div className="absolute -bottom-8 -right-8 w-28 h-28 rounded-full bg-purple-500/10 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none" />
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center"><Target className="w-4 h-4 mr-2 text-purple-400" /> Profile Strength</h3>
-            <Link to="/student/profile" className="text-xs text-slate-400 hover:text-slate-900 dark:text-white flex items-center transition-colors">Improve <ChevronRight className="w-3 h-3 ml-1" /></Link>
-          </div>
-          <div className="flex items-center space-x-6 mb-6 relative z-10">
-            <ProgressRing radius={40} stroke={5} progress={completionPercentage} colorClass="text-purple-500" glow />
-            <div className="space-y-3 flex-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center text-slate-600 dark:text-slate-300"><CheckCircle2 className="w-3 h-3 text-emerald-500 dark:text-emerald-400 mr-2"/>Basic Info</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center text-slate-600 dark:text-slate-300"><CheckCircle2 className="w-3 h-3 text-emerald-500 dark:text-emerald-400 mr-2"/>Skills</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center text-slate-600 dark:text-slate-300"><CheckCircle2 className="w-3 h-3 text-emerald-500 dark:text-emerald-400 mr-2"/>Career Goals</span>
-              </div>
-              {missingFields.length > 0 && (
-                <div className="flex items-center justify-between text-xs mt-3 pt-3 border-t border-white/5">
-                  <span className="text-rose-400 flex items-center font-medium"><AlertTriangle className="w-3 h-3 mr-2"/>Missing: {missingFields[0]}</span>
-                  <Link to="/student/profile" className="text-purple-400 hover:text-purple-300 font-bold">+add</Link>
-                </div>
-              )}
-            </div>
-          </div>
+        <h1 className="text-[24px] font-semibold tracking-[-0.025em] text-zinc-950 dark:text-[#f4f4f5] leading-tight">
+          {targetRole}
+        </h1>
+        <p className="mt-1.5 text-[14px] text-zinc-500 dark:text-[#8a8f98] leading-relaxed">
+          Entry-level placement track — prep progress, open roles, and what to tackle next.
+        </p>
+
+        {/* Inline Metadata Strip */}
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px] text-zinc-600 dark:text-[#9ea3ac]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="font-medium text-zinc-800 dark:text-[#e4e4e7]">Actively preparing</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            <PriorityBars level="high" />
+            <span>Score <strong className="font-medium text-zinc-900 dark:text-[#f4f4f5]">{readinessScore}</strong>/100</span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            <CheckCircle2 className="w-3.5 h-3.5 text-zinc-400 dark:text-[#6b7078]" />
+            <span>Profile <strong className="font-medium text-zinc-900 dark:text-[#f4f4f5]">{completionPercentage}%</strong></span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-4 h-4 rounded-full bg-zinc-200 dark:bg-white/[0.1] inline-flex items-center justify-center text-[9px] font-medium text-zinc-700 dark:text-[#e4e4e7]">
+              {displayOwner.charAt(0).toUpperCase()}
+            </span>
+            <span className="text-zinc-600 dark:text-[#b4b8c0]">{displayOwner}</span>
+          </span>
         </div>
 
-      </div>
+        {/* Collapsible Resources Row */}
+        <div className="mt-6 pt-5 border-t border-zinc-200/70 dark:border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => setShowResources((v) => !v)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-500 dark:text-[#6b7078] hover:text-zinc-800 dark:hover:text-[#a1a1aa] transition-colors mb-2.5"
+          >
+            <span>Resources</span>
+            {showResources ? (
+              <ChevronDown className="w-3 h-3" />
+            ) : (
+              <ChevronRight className="w-3 h-3" />
+            )}
+          </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Next Best Actions */}
-        <div className="card-3d shimmer-on-hover lg:col-span-8 bg-white dark:bg-[#0f1724] rounded-3xl p-6 border border-slate-200 dark:border-white/5 shadow-xl group overflow-hidden">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center"><Zap className="w-4 h-4 mr-2 text-amber-400" /> Next Best Actions</h3>
-            <button className="text-xs text-slate-400 hover:text-slate-900 dark:text-white transition-colors">View all</button>
-          </div>
+          {showResources && (
+            <div className="flex flex-wrap items-center gap-2">
+              {resources.map(({ label, icon: Icon, path }) => (
+                <Link
+                  key={path}
+                  to={path}
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[6px] text-[12px] text-zinc-600 dark:text-[#a1a6ae] bg-zinc-50 dark:bg-white/[0.03] hover:bg-zinc-100 dark:hover:bg-white/[0.06] hover:text-zinc-900 dark:hover:text-[#f4f4f5] border border-zinc-200/80 dark:border-white/[0.06] transition-colors"
+                >
+                  <Icon className="w-3.5 h-3.5 text-zinc-400 dark:text-[#6b7078]" strokeWidth={1.75} />
+                  <span>{label}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </header>
 
-          <div className="space-y-3">
-            {nextActions.map((action) => (
-              <div key={action.id} className="card-lift flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-slate-100 dark:bg-slate-800/30 hover:bg-slate-200 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-white/5 rounded-2xl transition-all group gap-4">
-                <div className="flex items-center space-x-4">
-                  <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-slate-900 flex items-center justify-center border border-slate-300 dark:border-white/5 group-hover:border-cyan-500/30 transition-colors shrink-0">
-                    <Target className="w-4 h-4 text-slate-500 dark:text-slate-400 group-hover:text-cyan-600 dark:group-hover:text-cyan-400" />
+      {/* Main Content Sections */}
+      <div className="space-y-8">
+
+        {/* Focus / Next Up (Issue-list style) */}
+        {(activeTab === 'overview' || activeTab === 'tasks') && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[14px] font-medium text-zinc-900 dark:text-[#f4f4f5]">
+                  Up next
+                </h2>
+                <span className="text-[12px] text-zinc-400 dark:text-[#6b7078] tabular-nums">
+                  {tasks.length}
+                </span>
+              </div>
+              <Link
+                to="/student/practice"
+                className="text-[12px] text-zinc-500 dark:text-[#6b7078] hover:text-zinc-900 dark:hover:text-[#d4d4d8] transition-colors inline-flex items-center gap-1"
+              >
+                Open practice
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            <div className="rounded-[10px] border border-zinc-200/90 dark:border-white/[0.07] bg-white dark:bg-[#111215] divide-y divide-zinc-200/70 dark:divide-white/[0.05] overflow-hidden">
+              {tasks.map((task) => (
+                <Link
+                  key={task.id}
+                  to={task.link}
+                  className="group flex items-center justify-between gap-4 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.03] transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {task.status === 'in_progress' ? (
+                      <span className="w-3.5 h-3.5 rounded-full border-[1.5px] border-amber-500 flex items-center justify-center shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                      </span>
+                    ) : (
+                      <Circle className="w-3.5 h-3.5 text-zinc-300 dark:text-[#4b4f56] group-hover:text-zinc-500 dark:group-hover:text-[#8a8f98] shrink-0" strokeWidth={1.8} />
+                    )}
+
+                    <div className="min-w-0">
+                      <p className="text-[13px] text-zinc-800 dark:text-[#e4e4e7] group-hover:text-zinc-950 dark:group-hover:text-white truncate">
+                        {task.title}
+                      </p>
+                    </div>
                   </div>
-                  <span className="text-sm text-slate-800 dark:text-slate-200 font-medium">{action.title}</span>
-                </div>
-                <div className="flex items-center justify-between sm:justify-end space-x-4 w-full sm:w-auto">
-                  <span className={`text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider border ${action.tagColor}`}>
-                    {action.tag}
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <span className="hidden sm:inline text-[11px] text-zinc-400 dark:text-[#6b7078]">
+                      {task.meta}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 w-[68px] text-[11px] text-zinc-500 dark:text-[#8a8f98]">
+                      <PriorityBars level={task.priority} />
+                      <span>{task.priorityLabel}</span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-zinc-300 dark:text-[#4b4f56] group-hover:text-zinc-700 dark:group-hover:text-[#d4d4d8] group-hover:translate-x-0.5 transition-all" />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Two-column editorial split: Opportunities + Profile */}
+        {(activeTab === 'overview' || activeTab === 'opportunities') && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <section className={activeTab === 'opportunities' ? 'lg:col-span-12 space-y-3' : 'lg:col-span-8 space-y-3'}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-[14px] font-medium text-zinc-900 dark:text-[#f4f4f5]">
+                    Matched roles
+                  </h2>
+                  <span className="text-[12px] text-zinc-400 dark:text-[#6b7078] tabular-nums">
+                    Top 15%
                   </span>
-                  <Link to={action.link || "#"} className="px-5 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 text-xs font-bold rounded-xl transition-colors border border-cyan-500/20 shrink-0 flex items-center">
-                    Do it <ChevronRight className="w-3 h-3 ml-1" />
+                </div>
+                <Link
+                  to="/student/jobs"
+                  className="text-[12px] text-zinc-500 dark:text-[#6b7078] hover:text-zinc-900 dark:hover:text-[#d4d4d8] transition-colors inline-flex items-center gap-1"
+                >
+                  View all
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              <div className="rounded-[10px] border border-zinc-200/90 dark:border-white/[0.07] bg-white dark:bg-[#111215] divide-y divide-zinc-200/70 dark:divide-white/[0.05] overflow-hidden">
+                {matchedJobs.map((job) => (
+                  <Link
+                    key={`${job.company}-${job.role}`}
+                    to="/student/jobs"
+                    className="group flex items-center justify-between gap-4 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-white/[0.03] transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-7 h-7 rounded-[6px] bg-zinc-100 dark:bg-white/[0.05] border border-zinc-200/80 dark:border-white/[0.06] flex items-center justify-center text-[11px] font-semibold text-zinc-700 dark:text-[#d4d4d8] shrink-0">
+                        {job.monogram}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-zinc-800 dark:text-[#e4e4e7] group-hover:text-zinc-950 dark:group-hover:text-white truncate">
+                          {job.role}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-[#6b7078] truncate">
+                          {job.company} · {job.location}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-[12px] font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {job.match}% match
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-300 dark:text-[#4b4f56] group-hover:text-zinc-600 dark:group-hover:text-[#a1a1aa] transition-colors" />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+
+            {activeTab === 'overview' && (
+              <section className="lg:col-span-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[14px] font-medium text-zinc-900 dark:text-[#f4f4f5]">
+                    Profile
+                  </h2>
+                  <Link
+                    to="/student/profile"
+                    className="text-[12px] text-zinc-500 dark:text-[#6b7078] hover:text-zinc-900 dark:hover:text-[#d4d4d8] transition-colors"
+                  >
+                    Edit
                   </Link>
                 </div>
+
+                <div className="rounded-[10px] border border-zinc-200/90 dark:border-white/[0.07] bg-white dark:bg-[#111215] p-4 space-y-4">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-[28px] font-semibold tracking-[-0.03em] text-zinc-950 dark:text-[#f4f4f5] tabular-nums leading-none">
+                      {completionPercentage}%
+                    </span>
+                    <span className="text-[11px] text-zinc-500 dark:text-[#6b7078]">
+                      complete
+                    </span>
+                  </div>
+
+                  <div className="h-[4px] w-full rounded-full bg-zinc-100 dark:bg-white/[0.06] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                      style={{ width: `${completionPercentage}%` }}
+                    />
+                  </div>
+
+                  <div className="space-y-2.5 pt-1">
+                    {profileChecks.map((item) => (
+                      <div key={item.label} className="flex items-center justify-between text-[12px]">
+                        <span className="inline-flex items-center gap-2 text-zinc-700 dark:text-[#c7cad1]">
+                          {item.done ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                          ) : (
+                            <Circle className="w-3.5 h-3.5 text-zinc-300 dark:text-[#4b4f56] shrink-0" />
+                          )}
+                          {item.label}
+                        </span>
+                        <span className="text-[11px] text-zinc-400 dark:text-[#6b7078]">
+                          {item.done ? 'Done' : 'Missing'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* Interview Readiness Breakdown */}
+        {(activeTab === 'overview' || activeTab === 'prep') && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[14px] font-medium text-zinc-900 dark:text-[#f4f4f5]">
+                Interview readiness
+              </h2>
+              <div className="flex items-center gap-4 text-[11px] text-zinc-500 dark:text-[#6b7078]">
+                <span className="hidden sm:inline-flex items-center gap-1.5">
+                  <Clock className="w-3 h-3" />
+                  Last practiced {totalQuestions > 0 ? 'recently' : 'not yet'}
+                </span>
+                <span className="tabular-nums">
+                  {completedCount} {completedCount === 1 ? 'session' : 'sessions'}
+                </span>
               </div>
-            ))}
-          </div>
-        </div>
+            </div>
 
-        {/* Matched Opportunities */}
-        <div className="lg:col-span-4 bg-white dark:bg-[#111827] rounded-3xl p-6 border border-slate-200 dark:border-white/5 shadow-2xl flex flex-col">
-          <div className="flex justify-between items-center mb-6">
-             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center"><Briefcase className="w-4 h-4 mr-2 text-emerald-400" /> Matched Opportunities</h3>
-             <Link to="/student/jobs" className="text-xs text-slate-400 hover:text-slate-900 dark:text-white transition-colors">All <ChevronRight className="inline w-3 h-3" /></Link>
-          </div>
-          
-          <div className="space-y-2 flex-1">
-             {matchedJobs.map((job, idx) => (
-               <div key={idx} className="flex justify-between items-center p-4 rounded-2xl bg-slate-100 dark:bg-slate-800/20 hover:bg-slate-200 dark:hover:bg-slate-800/60 border border-slate-200 dark:border-transparent hover:border-slate-300 dark:hover:border-white/5">
-                 <div>
-                   <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">{job.role}</h4>
-                   <p className="text-[10px] text-slate-500 mt-1 uppercase tracking-wide">{job.company} • {job.location}</p>
-                 </div>
-                 <div className="flex items-center text-emerald-400 font-bold text-sm">
-                   {job.match} <ChevronRight className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-100 transition-opacity -translate-x-2 group-hover:translate-x-0 duration-300" />
-                 </div>
-               </div>
-             ))}
-          </div>
-        </div>
-
+            <div className="rounded-[10px] border border-zinc-200/90 dark:border-white/[0.07] bg-white dark:bg-[#111215] p-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
+                <MetricBar
+                  label="Communication"
+                  value={communicationScore}
+                  caption="Clarity and structured answers"
+                />
+                <MetricBar
+                  label="Technical"
+                  value={technicalScore}
+                  caption={totalQuestions > 0 ? `Based on ${totalQuestions} answered questions` : 'Core CS and coding fundamentals'}
+                />
+                <MetricBar
+                  label="Problem solving"
+                  value={problemSolvingScore}
+                  caption="Approaches and edge-case thinking"
+                />
+              </div>
+            </div>
+          </section>
+        )}
       </div>
 
-      {/* Bottom Section */}
-      <div className="bg-white dark:bg-[#111827] rounded-3xl p-6 border border-slate-200 dark:border-white/5 shadow-2xl">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 sm:gap-0 mb-8">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center"><Activity className="w-4 h-4 mr-2 text-blue-400" /> Interview Performance</h3>
-          <Link to="/student/practice" className="px-5 py-2.5 bg-blue-500 hover:bg-blue-600 text-white dark:text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-blue-500/25 flex items-center hover:scale-105 active:scale-95">
-            Practice now <ChevronRight className="w-3 h-3 ml-1" />
-          </Link>
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-4">
-          <div className="flex flex-col items-center justify-center p-8 bg-slate-50 dark:bg-[#0a0f1a]/50 rounded-2xl border border-slate-200 dark:border-white/5 relative overflow-hidden group">
-            <ProgressRing radius={40} stroke={5} progress={communicationScore} colorClass="text-blue-500 dark:text-blue-400" />
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-5 uppercase tracking-widest font-bold group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">Communication</span>
+      {/* Floating Navigator Composer (Linear Agent-style) */}
+      {composerOpen && (
+        <form
+          onSubmit={submitPrompt}
+          className="fixed bottom-5 right-5 z-50 w-[min(440px,calc(100vw-2.5rem))] rounded-[12px] border border-zinc-200 dark:border-white/[0.11] bg-white dark:bg-[#141518] shadow-[0_24px_80px_rgba(0,0,0,0.45)] overflow-hidden anim-scale-in"
+        >
+          <div className="flex items-center justify-between px-3.5 h-10 border-b border-zinc-200/80 dark:border-white/[0.06]">
+            <div className="flex items-center gap-2 text-[12px]">
+              <span className="px-2 py-0.5 rounded-[5px] bg-zinc-100 dark:bg-white/[0.07] text-zinc-700 dark:text-[#d4d4d8] font-medium inline-flex items-center gap-1.5">
+                <Sparkles className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+                Navigator
+              </span>
+              <span className="text-zinc-400 dark:text-[#6b7078] truncate">
+                {targetRole}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setComposerOpen(false)}
+              className="p-1 rounded-[5px] text-zinc-400 hover:text-zinc-800 dark:text-[#6b7078] dark:hover:text-[#e4e4e7] transition-colors"
+              aria-label="Close navigator"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <div className="flex flex-col items-center justify-center p-8 bg-slate-50 dark:bg-[#0a0f1a]/50 rounded-2xl border border-slate-200 dark:border-white/5 relative overflow-hidden group">
-            <ProgressRing radius={40} stroke={5} progress={technicalScore} colorClass="text-purple-500 dark:text-purple-400" />
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-5 uppercase tracking-widest font-bold group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors">Technical</span>
-          </div>
-          <div className="flex flex-col items-center justify-center p-8 bg-slate-50 dark:bg-[#0a0f1a]/50 rounded-2xl border border-slate-200 dark:border-white/5 relative overflow-hidden group">
-            <ProgressRing radius={40} stroke={5} progress={problemSolvingScore} colorClass="text-emerald-500 dark:text-emerald-400" />
-            <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-5 uppercase tracking-widest font-bold group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">Problem Solving</span>
-          </div>
-        </div>
-        
-        <div className="flex justify-between items-center pt-5 border-t border-white/5 mt-2 text-[11px] text-slate-500 font-medium">
-          <span className="flex items-center"><Clock className="w-3.5 h-3.5 mr-2 text-slate-400" /> Last practiced {totalQuestions > 0 ? 'recently' : 'never'}</span>
-          <span className="flex items-center"><Award className="w-3.5 h-3.5 mr-2 text-amber-500" /> {Object.keys(completedParts).length} sessions completed</span>
-        </div>
-      </div>
 
+          <div className="p-3.5">
+            <textarea
+              rows={2}
+              autoFocus
+              value={composerText}
+              onChange={(e) => setComposerText(e.target.value)}
+              placeholder="Ask for a study plan, mock prompt, or role advice..."
+              className="w-full resize-none bg-transparent text-[13px] text-zinc-900 dark:text-[#f4f4f5] placeholder:text-zinc-400 dark:placeholder:text-[#6b7078] focus:outline-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  submitPrompt(e)
+                }
+              }}
+            />
+
+            <div className="mt-2 pt-2.5 border-t border-zinc-100 dark:border-white/[0.05] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
+                {['Plan my week', 'Mock interview'].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setComposerText(chip)}
+                    className="px-2 py-1 rounded-[5px] text-[11px] text-zinc-500 dark:text-[#8a8f98] hover:text-zinc-900 dark:hover:text-[#e4e4e7] bg-zinc-100/80 dark:bg-white/[0.04] hover:bg-zinc-200/70 dark:hover:bg-white/[0.08] transition-colors whitespace-nowrap"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                aria-label="Open Navigator"
+                className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-[#f4f4f5] text-white dark:text-[#0b0c0e] flex items-center justify-center hover:opacity-90 transition-opacity shrink-0"
+              >
+                <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.2} />
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
     </div>
   )
 }

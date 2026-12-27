@@ -2,6 +2,7 @@ import express from 'express'
 import multer from 'multer'
 import path from 'path'
 import fs from 'fs'
+import { fileURLToPath } from 'url'
 import { 
   uploadResume, 
   getMyResumes, 
@@ -14,18 +15,21 @@ import {
 } from '../controllers/resumeController.js'
 import { protect, authorize } from '../middleware/auth.js'
 
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
 const router = express.Router()
 
 // Ensure uploads directory exists
-const uploadDir = 'uploads'
+const uploadDir = path.join(__dirname, '../../uploads')
 if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir)
+  fs.mkdirSync(uploadDir, { recursive: true })
 }
 
 // Setup multer storage
 const storage = multer.diskStorage({
   destination(req, file, cb) {
-    cb(null, 'uploads/')
+    cb(null, uploadDir)
   },
   filename(req, file, cb) {
     cb(null, `${req.user.id}-${Date.now()}${path.extname(file.originalname)}`)
@@ -36,11 +40,15 @@ const upload = multer({
   storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit as per requirement
   fileFilter: (req, file, cb) => {
-    const filetypes = /pdf|doc|docx/
-    const extname = filetypes.test(path.extname(file.originalname).toLowerCase())
-    const mimetype = filetypes.test(file.mimetype)
+    const extValid = /\.(pdf|doc|docx)$/i.test(path.extname(file.originalname))
+    const allowedMimeTypes = [
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ]
+    const mimeValid = allowedMimeTypes.includes(file.mimetype)
 
-    if (extname && mimetype) {
+    if (extValid && mimeValid) {
       return cb(null, true)
     } else {
       cb(new Error('Only PDF or Word documents are allowed!'))

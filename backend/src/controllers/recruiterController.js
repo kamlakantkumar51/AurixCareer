@@ -28,12 +28,12 @@ export const getDashboardAnalytics = async (req, res, next) => {
       where: { recruiterId: recruiter.id },
       include: {
         applications: {
-          where: { createdAt: { gte: timeRangeAgo } }
+          where: { appliedAt: { gte: timeRangeAgo } }
         }
       }
     })
 
-    const activeJobs = jobs.filter(j => j.status === 'ACTIVE').length
+    const activeJobs = jobs.filter(j => j.status === 'ACTIVE' || j.status === 'OPEN').length
     const totalApplications = jobs.reduce((acc, job) => acc + job.applications.length, 0)
     
     let shortlisted = 0
@@ -51,7 +51,7 @@ export const getDashboardAnalytics = async (req, res, next) => {
     const allRecentApps = jobs.flatMap(job => job.applications);
     
     const applicationsByDate = allRecentApps.reduce((acc, app) => {
-      const date = app.createdAt.toISOString().split('T')[0]
+      const date = app.appliedAt.toISOString().split('T')[0]
       acc[date] = (acc[date] || 0) + 1
       return acc
     }, {})
@@ -75,7 +75,7 @@ export const getDashboardAnalytics = async (req, res, next) => {
       orderBy: { matchScore: 'desc' },
       include: {
         studentProfile: {
-          include: { studentSkills: { include: { skill: true } } }
+          include: { skills: { include: { skill: true } } }
         },
         job: {
           include: { skills: { include: { skill: true } } }
@@ -84,11 +84,12 @@ export const getDashboardAnalytics = async (req, res, next) => {
     });
 
     if (bestApplication && bestApplication.studentProfile) {
-      const studentSkills = bestApplication.studentProfile.studentSkills.map(s => s.skill.name);
+      const studentSkills = bestApplication.studentProfile.skills.map(s => s.skill.name);
       const jobSkills = bestApplication.job.skills.map(s => s.skill.name);
+      const studentSkillsLower = new Set(studentSkills.map(s => s.toLowerCase()));
       
-      const matchedSkills = studentSkills.filter(s => jobSkills.includes(s));
-      const skillsToImprove = jobSkills.filter(s => !studentSkills.includes(s));
+      const matchedSkills = jobSkills.filter(s => studentSkillsLower.has(s.toLowerCase()));
+      const skillsToImprove = jobSkills.filter(s => !studentSkillsLower.has(s.toLowerCase()));
 
       // Mock some if lists are empty so UI looks good
       if (matchedSkills.length === 0) matchedSkills.push('JavaScript', 'React');
@@ -165,7 +166,7 @@ export const getAnalytics = async (req, res, next) => {
       where: { recruiterId: recruiter.id },
       include: {
         applications: {
-          where: { createdAt: { gte: timeRangeAgo } }
+          where: { appliedAt: { gte: timeRangeAgo } }
         }
       }
     })
@@ -189,7 +190,7 @@ export const getAnalytics = async (req, res, next) => {
         totalApps++
         statusCounts[app.status] = (statusCounts[app.status] || 0) + 1
         
-        const date = app.createdAt.toISOString().split('T')[0]
+        const date = app.appliedAt.toISOString().split('T')[0]
         appsByDate[date] = (appsByDate[date] || 0) + 1
       })
     })
@@ -327,6 +328,8 @@ export const getJobById = async (req, res, next) => {
       where: { userId: req.user.id }
     })
 
+    if (!recruiter) return res.status(404).json({ success: false, message: 'Recruiter profile not found' })
+
     const job = await prisma.job.findFirst({
       where: { id: req.params.id, recruiterId: recruiter.id },
       include: {
@@ -349,6 +352,8 @@ export const updateJob = async (req, res, next) => {
       where: { userId: req.user.id }
     })
 
+    if (!recruiter) return res.status(404).json({ success: false, message: 'Recruiter profile not found' })
+
     const job = await prisma.job.findFirst({
       where: { id: req.params.id, recruiterId: recruiter.id }
     })
@@ -362,13 +367,26 @@ export const updateJob = async (req, res, next) => {
       screeningQuestions, autoClose, remoteAllowed, resumeRequired
     } = req.body
 
+    const parseOptionalFloat = (val) => {
+      if (val === undefined) return undefined
+      if (val === null || val === '') return null
+      const parsed = parseFloat(val)
+      return Number.isNaN(parsed) ? null : parsed
+    }
+    const parseOptionalInt = (val) => {
+      if (val === undefined) return undefined
+      if (val === null || val === '') return null
+      const parsed = parseInt(val, 10)
+      return Number.isNaN(parsed) ? null : parsed
+    }
+
     let updateData = {
       title, description, responsibilities, requirements,
       type, mode, location, status,
-      salaryMin: salaryMin !== undefined ? parseFloat(salaryMin) : undefined,
-      salaryMax: salaryMax !== undefined ? parseFloat(salaryMax) : undefined,
-      experienceMin: experienceMin !== undefined ? parseInt(experienceMin) : undefined,
-      experienceMax: experienceMax !== undefined ? parseInt(experienceMax) : undefined,
+      salaryMin: parseOptionalFloat(salaryMin),
+      salaryMax: parseOptionalFloat(salaryMax),
+      experienceMin: parseOptionalInt(experienceMin),
+      experienceMax: parseOptionalInt(experienceMax),
       deadline: deadline ? new Date(deadline) : undefined,
       autoClose: autoClose !== undefined ? autoClose : undefined,
       remoteAllowed: remoteAllowed !== undefined ? remoteAllowed : undefined,
@@ -397,6 +415,8 @@ export const deleteJob = async (req, res, next) => {
       where: { userId: req.user.id }
     })
 
+    if (!recruiter) return res.status(404).json({ success: false, message: 'Recruiter profile not found' })
+
     const job = await prisma.job.findFirst({
       where: { id: req.params.id, recruiterId: recruiter.id }
     })
@@ -417,6 +437,8 @@ export const getJobApplications = async (req, res, next) => {
     const recruiter = await prisma.recruiterProfile.findUnique({
       where: { userId: req.user.id }
     })
+
+    if (!recruiter) return res.status(404).json({ success: false, message: 'Recruiter profile not found' })
 
     const job = await prisma.job.findFirst({
       where: { id: req.params.id, recruiterId: recruiter.id }
@@ -453,6 +475,8 @@ export const updateApplicationStatus = async (req, res, next) => {
     const recruiter = await prisma.recruiterProfile.findUnique({
       where: { userId: req.user.id }
     })
+
+    if (!recruiter) return res.status(404).json({ success: false, message: 'Recruiter profile not found' })
 
     const application = await prisma.application.findUnique({
       where: { id: req.params.appId },

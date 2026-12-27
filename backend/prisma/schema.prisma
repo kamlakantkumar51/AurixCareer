@@ -59,6 +59,11 @@ model StudentProfile {
   assessments     AssessmentResult[]
   recruiterNotes  RecruiterNote[]
   savedByRecruiters SavedCandidate[]
+  practiceProgress  PracticeProblemProgress[]
+  customProblems    CustomPracticeProblem[]
+  dailyChallenges   DailyChallengeProgress[]
+  practiceLogs      PracticeActivityLog[]
+  topicBookmarks    PracticeTopicBookmark[]
 }
 
 model AssessmentResult {
@@ -372,4 +377,86 @@ model AuditLog {
   userId    String?
   details   String? 
   createdAt DateTime @default(now())
+}
+
+model PracticeProblemProgress {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  problemId        String
+  status           String         @default("UNSOLVED") // UNSOLVED, ATTEMPTED, SOLVED
+  isBookmarked     Boolean        @default(false)
+  needsRevision    Boolean        @default(false)
+  note             String?
+  insight          String?
+  timeSpentMin     Int            @default(0)
+  revisionCount    Int            @default(0)
+  lastAttemptedAt  DateTime?
+  solvedAt         DateTime?
+  lastRevisedAt    DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@unique([studentProfileId, problemId])
+  @@index([studentProfileId, status])
+}
+
+model CustomPracticeProblem {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  title            String
+  link             String
+  difficulty       String         @default("Medium") // Easy, Medium, Hard
+  topic            String         @default("General")
+  platform         String         @default("Custom")
+  companyTags      String?        // JSON array of strings
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([studentProfileId])
+}
+
+model DailyChallengeProgress {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  dateKey          String         // YYYY-MM-DD
+  problemId        String
+  completed        Boolean        @default(false)
+  completedAt      DateTime?
+  createdAt        DateTime       @default(now())
+
+  @@unique([studentProfileId, dateKey])
+  @@index([studentProfileId])
+}
+
+model PracticeActivityLog {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  dateKey          String         // YYYY-MM-DD
+  category         String         @default("DSA") // DSA, DBMS, SQL, CN, OOPS, OS, COA, APTITUDE, LANGUAGE
+  action           String         @default("ATTEMPTED") // SOLVED, ATTEMPTED, REVISED, QUIZ_COMPLETED, DAILY_CHALLENGE
+  minutes          Int            @default(0)
+  problemId        String?
+  createdAt        DateTime       @default(now())
+
+  @@index([studentProfileId, dateKey])
+}
+
+model PracticeTopicBookmark {
+  id               String         @id @default(uuid())
+  studentProfileId String
+  studentProfile   StudentProfile @relation(fields: [studentProfileId], references: [id], onDelete: Cascade)
+  itemType         String         // CS_TOPIC, LANG_QUESTION, COMPANY_PREP
+  itemKey          String
+  isBookmarked     Boolean        @default(false)
+  needsRevision    Boolean        @default(false)
+  completed        Boolean        @default(false)
+  note             String?
+  updatedAt        DateTime       @updatedAt
+
+  @@unique([studentProfileId, itemType, itemKey])
+  @@index([studentProfileId, itemType])
 }

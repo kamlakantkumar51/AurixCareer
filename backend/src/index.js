@@ -12,6 +12,7 @@ import resumeRoutes from './routes/resumeRoutes.js'
 import jobRoutes from './routes/jobRoutes.js'
 import assessmentRoutes from './routes/assessmentRoutes.js'
 import recruiterRoutes from './routes/recruiterRoutes.js'
+import practiceRoutes from './routes/practiceRoutes.js'
 
 dotenv.config()
 
@@ -41,6 +42,7 @@ app.use('/api/resumes', resumeRoutes)
 app.use('/api/jobs', jobRoutes)
 app.use('/api/assessment', assessmentRoutes)
 app.use('/api/recruiter', recruiterRoutes)
+app.use('/api/practice', practiceRoutes)
 
 // Default Route
 app.get('/', (req, res) => {

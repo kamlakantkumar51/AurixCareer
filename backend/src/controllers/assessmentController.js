@@ -55,24 +55,28 @@ export const submitAssessment = async (req, res) => {
       return res.status(404).json({ error: 'Student profile not found' });
     }
 
-    // Save the result using raw SQL to bypass prisma client cache if it wasn't regenerated
-    await prisma.$executeRaw`
-      INSERT INTO AssessmentResult (
-        id, studentProfileId, assessmentId, score, totalQuestions,
-        correctAnswers, incorrectAnswers, unanswered, percentage,
-        timeTaken, startedAt, completedAt, proctoringViolations,
-        violationTypes, completionStatus
-      ) VALUES (
-        lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6))),
-        ${profile.id}, ${assessmentId}, ${score}, ${totalQuestions},
-        ${correctAnswers}, ${incorrectAnswers}, ${unanswered}, ${percentage},
-        ${timeTaken}, ${new Date(startedAt).toISOString()}, ${new Date().toISOString()}, ${proctoringViolations},
-        ${JSON.stringify(violationTypes || [])}, ${completionStatus}
-      )
-    `;
+    const result = await prisma.assessmentResult.create({
+      data: {
+        studentProfileId: profile.id,
+        assessmentId,
+        score: Number(score) || 0,
+        totalQuestions: Number(totalQuestions) || 0,
+        correctAnswers: Number(correctAnswers) || 0,
+        incorrectAnswers: Number(incorrectAnswers) || 0,
+        unanswered: Number(unanswered) || 0,
+        percentage: Number(percentage) || 0,
+        timeTaken: Number(timeTaken) || 0,
+        startedAt: startedAt ? new Date(startedAt) : new Date(),
+        proctoringViolations: Number(proctoringViolations) || 0,
+        violationTypes: JSON.stringify(violationTypes || []),
+        completionStatus: completionStatus || 'COMPLETED',
+      },
+    });
 
     res.json({
-      message: 'Assessment submitted successfully'
+      success: true,
+      message: 'Assessment submitted successfully',
+      data: result,
     });
 
   } catch (error) {

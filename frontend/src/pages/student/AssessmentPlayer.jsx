@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { csSubjects } from '../../data/csQuestions';
 import { ArrowLeft, CheckCircle2, XCircle, AlertTriangle, Monitor, Clock, BookOpen, AlertCircle, Maximize, Play, Target } from 'lucide-react';
-import axios from 'axios';
+import api from '../../services/api';
 import useAuthStore from '../../stores/authStore';
 
 export default function AssessmentPlayer() {
@@ -50,10 +50,7 @@ export default function AssessmentPlayer() {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        const token = localStorage.getItem('token');
-        const response = await axios.get('/api/students/profile', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        const response = await api.get('/students/profile');
         if (response.data.success) {
           setProfile(response.data.data);
         }
@@ -98,10 +95,7 @@ export default function AssessmentPlayer() {
     if (success) {
       try {
         // Log start to backend
-        const token = localStorage.getItem('token');
-        await axios.post('/api/assessment/start', { assessmentId: partId }, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await api.post('/assessment/start', { assessmentId: partId });
       } catch (err) {
         console.error("Backend start log failed", err);
       }
@@ -246,10 +240,7 @@ export default function AssessmentPlayer() {
     setResult(resultData);
 
     try {
-      const token = localStorage.getItem('token');
-      await axios.post('/api/assessment/submit', resultData, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await api.post('/assessment/submit', resultData);
     } catch (err) {
       console.error("Failed to submit result", err);
     }

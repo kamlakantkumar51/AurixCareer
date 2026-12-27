@@ -46,8 +46,8 @@ export const registerUser = async (req, res) => {
         data: {
           userId: user.id,
           companyId: company.id,
-          firstName,
-          lastName,
+          firstName: firstName || '',
+          lastName: lastName || '',
           position: 'Recruiter'
         }
       });
@@ -92,7 +92,7 @@ export const loginUser = async (req, res) => {
       where: { email },
     })
 
-    if (user && (await bcrypt.compare(password, user.passwordHash))) {
+    if (user && user.passwordHash && (await bcrypt.compare(password, user.passwordHash))) {
       res.json({
         success: true,
         data: {
@@ -221,7 +221,8 @@ export const forgotPassword = async (req, res) => {
     console.log(`\n==========================================`)
     console.log(`MOCK EMAIL SENT TO: ${email}`)
     console.log(`SUBJECT: Password Reset`)
-    console.log(`LINK: http://localhost:5174/reset-password/${resetToken}`)
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173'
+    console.log(`LINK: ${frontendUrl}/reset-password/${resetToken}`)
     console.log(`==========================================\n`)
 
     res.json({ success: true, message: 'If that email exists, we sent a password reset link.' })

@@ -1,0 +1,35 @@
+# Render Blueprint for AurixCareer Backend + PostgreSQL
+# Deploy via: https://render.com -> New + -> Blueprint -> Connect kamlakantkumar51/AurixCareer
+
+databases:
+  - name: aurixcareer-db
+    databaseName: aurixcareer
+    user: aurixcareer
+    plan: free
+    region: singapore
+
+services:
+  - type: web
+    name: aurixcareer-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /health
+    buildCommand: npm install && npx prisma generate && npx prisma db push
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aurixcareer-db
+          property: connectionString
+      - key: FRONTEND_URL
+        value: https://aurixcareer.vercel.app

@@ -51,6 +51,7 @@
 * [Error Handling](#-error-handling)
 * [Performance](#-performance)
 * [Testing](#-testing)
+* [Deployment Roadmap](#-deployment-roadmap)
 * [Troubleshooting](#-troubleshooting)
 * [Future Enhancements](#-future-enhancements)
 * [Scalability](#-scalability)
@@ -2285,53 +2286,191 @@ Human judgment remains important for final recruitment decisions.
 
 ---
 
-# 📦 Deployment
+# 🚀 Deployment Roadmap
 
-The application can be deployed as separate frontend and backend services.
+Follow this step-by-step guide to deploy **AurixCareer** comfortably in under 15 minutes using free-tier-friendly platforms (**Vercel** for the React frontend, **Render** or **Railway** for the Node/Express backend, and **PostgreSQL** for persistent production data).
 
-### Frontend
-
-Can be deployed to modern frontend hosting platforms.
-
-### Backend
-
-Can be deployed to Node.js-compatible cloud hosting.
-
-### Database
-
-For production:
-
-```text
-SQLite → PostgreSQL
+```mermaid
+flowchart LR
+    GH["GitHub Repo\n(AurixCareer)"] --> FE["Vercel\n(frontend/ → dist)"]
+    GH --> BE["Render / Railway\n(backend/ → Node API)"]
+    BE --> DB["PostgreSQL\n(Neon / Render / Supabase)"]
+    FE -- "VITE_API_URL" --> BE
 ```
 
-### Storage
+---
 
-For resumes and documents:
+## Step 0 — Recommended Stack
 
-```text
-Local Storage → Cloud Object Storage
-```
+| Layer | Recommended Service | Root Directory | Why |
+| :--- | :--- | :--- | :--- |
+| **Frontend** | [Vercel](https://vercel.com) (or Netlify) | `frontend` | Zero-config Vite + React hosting & HTTPS |
+| **Backend** | [Render](https://render.com) (or Railway) | `backend` | Simple Node.js/Express hosting with env vars |
+| **Database** | [Neon](https://neon.tech) / Render Postgres / Supabase | — | Free persistent PostgreSQL (SQLite files reset on free container restarts) |
+| **File Storage** *(optional)* | Cloudinary / AWS S3 / Supabase Storage | — | Persistent resume uploads (`backend/uploads/` is ephemeral on free hosts) |
+
+---
+
+## Step 1 — Pre-Deployment Checklist
+
+Before deploying, confirm locally:
+
+1. Latest code is pushed to GitHub (`main` branch).
+2. Frontend builds without errors:
+   ```bash
+   cd frontend
+   npm install
+   npm run build
+   ```
+3. Backend runs locally (`npm start` inside `backend/`).
+   - `backend/package.json` already includes `"postinstall": "prisma generate"`, `"db:push"`, and `"db:seed"`.
+   - `backend/.env.example` lists the expected environment variables.
+4. Never commit real `.env` files or `backend/prisma/dev.db`.
+
+---
+
+## Step 2 — Choose Your Database
+
+### Option A: Production-Ready PostgreSQL *(Recommended)*
+1. Create a free PostgreSQL database on **Neon**, **Render**, or **Supabase**.
+2. Copy its connection string (`DATABASE_URL`).
+3. In `backend/prisma/schema.prisma`, update the datasource block:
+   ```prisma
+   datasource db {
+     provider = "postgresql"
+     url      = env("DATABASE_URL")
+   }
+   ```
+4. Commit and push the schema update to GitHub.
+
+### Option B: Quick Demo with SQLite *(Fastest, ephemeral)*
+- Leave `provider = "sqlite"` and `url = "file:./dev.db"` as-is.
+- Note: On free hosting tiers without a persistent disk, `dev.db` resets whenever the service restarts or redeploys.
+
+---
+
+## Step 3 — Deploy the Backend (Render)
+
+1. Go to [Render](https://render.com) → **New +** → **Web Service**.
+2. Connect your GitHub repository (`AurixCareer`).
+3. Configure the service:
+   - **Name:** `aurixcareer-api`
+   - **Root Directory:** `backend`
+   - **Runtime:** `Node`
+   - **Build Command:**
+     ```bash
+     npm install && npx prisma db push
+     ```
+   - **Start Command:**
+     ```bash
+     npm start
+     ```
+4. Add **Environment Variables** (from `backend/.env.example`):
+
+   | Key | Value |
+   | :--- | :--- |
+   | `NODE_ENV` | `production` |
+   | `PORT` | `5000` *(or let Render assign automatically)* |
+   | `JWT_SECRET` | A long, strong random string (e.g., 32+ characters) |
+   | `FRONTEND_URL` | `https://<your-vercel-app>.vercel.app` *(update after Step 4)* |
+   | `DATABASE_URL` | Your PostgreSQL connection string *(required for Option A)* |
+
+5. Click **Create Web Service** and wait for deployment.
+6. Verify it works by visiting `https://<your-backend-url>/` — you should see:
+   ```json
+   { "message": "CareerAI API is running" }
+   ```
+7. *(Optional)* Seed demo accounts once from Render's **Shell** tab:
+   ```bash
+   npm run db:seed
+   ```
+   Seeded accounts (password: `password123`): `student@example.com`, `recruiter@techcorp.com`, `admin@careerai.com`.
+
+> **Tip:** Replace `http://localhost:5000` in any hardcoded resume preview link (`frontend/src/pages/student/ResumesPage.jsx`) with your API base URL when moving resume storage to production.
+
+---
+
+## Step 4 — Deploy the Frontend (Vercel)
+
+1. Create `frontend/vercel.json` so React Router routes (`/student/dashboard`, `/student/notes`, `/student/applications`, etc.) never show a `404` on page refresh:
+   ```json
+   {
+     "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+   }
+   ```
+   Commit and push this file if added.
+2. Go to [Vercel](https://vercel.com) → **Add New…** → **Project**.
+3. Import your GitHub repository (`AurixCareer`).
+4. Configure the project:
+   - **Framework Preset:** `Vite`
+   - **Root Directory:** `frontend`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+5. Add **Environment Variable**:
+
+   | Key | Value |
+   | :--- | :--- |
+   | `VITE_API_URL` | `https://<your-backend-url>/api` |
+
+   *(Make sure to include `/api` at the end and no trailing slash.)*
+6. Click **Deploy**.
+
+---
+
+## Step 5 — Connect & Verify Everything
+
+1. Copy your live Vercel URL (e.g., `https://aurixcareer.vercel.app`).
+2. Update `FRONTEND_URL` in Render's environment variables to match it, then redeploy if prompted.
+3. Run a quick end-to-end check on the live app:
+   - [ ] Register & log in as a Student and Recruiter
+   - [ ] Open `/student/dashboard`, `/student/notes`, and `/student/applications`
+   - [ ] Add & drag an application card, then refresh to confirm persistence
+   - [ ] Upload a profile picture in `/student/profile`
+   - [ ] Refresh directly on a nested route (e.g. `/student/jobs`) — confirms SPA rewrites work
+   - [ ] Check browser DevTools **Network** tab for zero `localhost:5000` or CORS errors
+
+---
+
+## Step 6 — Production Hardening (After Launch)
+
+- **Move uploads to cloud storage:** Swap local disk writes in `backend/uploads/` for S3, Cloudinary, or Supabase Storage so uploaded resumes never vanish on redeploy.
+- **Restrict CORS origins:** Change `app.use(cors())` in `backend/src/index.js` to allow only your `FRONTEND_URL` origin.
+- **Rotate secrets:** Never reuse default `JWT_SECRET` values; keep production secrets solely inside your host's env dashboard.
+- **Add HTTPS & custom domain:** Both Vercel and Render automatically provision free TLS certificates.
+
+---
+
+## Common Deployment Issues
+
+| Problem | Likely Cause | Fix |
+| :--- | :--- | :--- |
+| `@prisma/client did not initialize yet` | `prisma generate` did not run | Ensure `postinstall` runs (`npm install` in `backend/`) |
+| `404` on page refresh (Vercel) | Missing SPA rewrite rule | Add `frontend/vercel.json` from Step 4 and redeploy |
+| Frontend still calls `localhost:5000` | Missing or misspelled `VITE_API_URL` | Set `VITE_API_URL=https://<backend>/api` in Vercel and **redeploy** |
+| Data disappears after restart | SQLite on ephemeral container disk | Switch to PostgreSQL (Step 2, Option A) |
+| First request feels slow (Render free tier) | Free web services sleep when idle | Wait ~30–60s on first hit, or upgrade instance tier |
+| Resume files missing after redeploy | Local `backend/uploads/` is ephemeral | Switch resume storage to Cloudinary / S3 / Supabase |
 
 ---
 
 # 🔧 Environment Variables
 
-Example backend configuration:
+See `backend/.env.example` for a ready-to-copy template.
+
+**Backend (`backend/.env`):**
 
 ```env
 PORT=5000
 JWT_SECRET=your_super_secret_jwt_key
+FRONTEND_URL=http://localhost:5173
+NODE_ENV=development
+DATABASE_URL= # Required when switching Prisma to PostgreSQL
 ```
 
-For future integrations:
+**Frontend (`frontend/.env`):**
 
 ```env
-DATABASE_URL=
-AI_API_KEY=
-CLIENT_URL=
-SOCKET_URL=
-STORAGE_URL=
+VITE_API_URL=http://localhost:5000/api
 ```
 
 Never commit real secrets to GitHub.

@@ -345,7 +345,7 @@ export default function ResumesPage() {
             <div className="flex-1 bg-gray-100 dark:bg-gray-950 p-4">
               {previewResume.fileName.toLowerCase().endsWith('.pdf') ? (
                 <iframe 
-                  src={`http://localhost:5000${previewResume.fileUrl}`} 
+                  src={`${(import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '')}${previewResume.fileUrl}`} 
                   className="w-full h-full rounded-xl shadow-inner border border-gray-200 dark:border-gray-800"
                   title="Resume Preview"
                 />

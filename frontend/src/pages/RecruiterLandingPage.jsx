@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Sparkles, BookOpen, Trophy, BarChart3, ChevronRight, Menu, X } from 'lucide-react';
 import Logo from '../components/Logo';
+import founderProfile from '../assets/profile.png';
 
 export default function RecruiterLandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -254,7 +255,7 @@ export default function RecruiterLandingPage() {
         <div className="flex justify-center mb-32 relative">
           <div className="absolute inset-0 bg-[#7b32d9] rounded-full blur-[120px] opacity-20 max-w-md mx-auto"></div>
           <div className="relative w-64 md:w-80 aspect-[4/5] rounded-2xl overflow-hidden border border-white/10 shadow-2xl z-10 transform hover:scale-105 transition-transform duration-500">
-            <img src="./src/assets/profile.png" alt="Kamlakant Kumar - CEO & Founder" className="w-full h-full object-cover" />
+            <img src={founderProfile} alt="Kamlakant Kumar - CEO & Founder" className="w-full h-full object-cover" />
             <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-[#0b0a15] via-[#0b0a15]/80 to-transparent p-6 pt-16 text-center">
               <h4 className="font-bold text-xl text-white">Kamlakant Kumar</h4>
               <p className="text-sm text-[#c49bfa] mt-1 font-medium tracking-wide uppercase">CEO & Founder</p>

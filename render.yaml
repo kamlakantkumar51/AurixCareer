@@ -32,4 +32,4 @@ services:
           name: aurixcareer-db
           property: connectionString
       - key: FRONTEND_URL
-        value: https://aurixcareer.vercel.app
+        value: https://aurixcareer-five.vercel.app
